@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useI18n } from '@/lib/i18n';
 import { BOARD_SIZE } from '@/lib/game/constants';
+import { assetUrl } from '@/lib/assets';
 import Button from '@/components/ui/Button';
 import ScreenLayout from '@/components/ui/ScreenLayout';
+import LoadingScreen from '@/components/ui/LoadingScreen';
 
 export default function LoginScreen() {
   const { user, loading, login } = useAuth();
@@ -18,11 +20,7 @@ export default function LoginScreen() {
   }, [loading, user, router]);
 
   if (loading || user) {
-    return (
-      <ScreenLayout centered>
-        <p className="text-muted">{t('common.loading')}</p>
-      </ScreenLayout>
-    );
+    return <LoadingScreen />;
   }
 
   return (
@@ -31,14 +29,19 @@ export default function LoginScreen() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           className="block h-auto w-full rounded-xl shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
-          src="/assets/pic.png"
+          src={assetUrl('pic.webp')}
+          width={960}
+          height={960}
+          fetchPriority="high"
           alt=""
           draggable={false}
         />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           className="pointer-events-none absolute left-1/2 top-[75%] h-auto w-[72%] -translate-x-1/2 -translate-y-1/2 select-none invert opacity-[0.82]"
-          src="/assets/logo.png"
+          src={assetUrl('logo.webp')}
+          width={760}
+          height={170}
           alt=""
           draggable={false}
         />

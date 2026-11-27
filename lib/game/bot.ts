@@ -8,9 +8,11 @@ import {
   endTurn,
   moveSoldiers,
   occupyNeutralCell,
+  passTurn,
   placeIncome,
 } from './rules';
 import {
+  getCell,
   getMainCastle,
   getMobilizationCells,
   getNeighbors,
@@ -29,6 +31,8 @@ import { FORT_COST } from './constants';
 const BOT_FORT_MIN_SOLDIERS = 7;
 const BOT_OCCUPY_MIN_SOURCE = 3;
 const MIN_CELLS_BEFORE_FORT = 3;
+const RECENT_ACTIONS = 14;
+const REPEAT_LIMIT = 3;
 // Random spread added to decision scores so two bots don't play mirror-perfect.
 const JITTER = 7;
 
@@ -69,7 +73,6 @@ function allocateBotIncome(state: GameState): GameState {
 }
 
 function attackWeight(target: Cell): number {
-  if (target.building === 'mainCastle') return 1000;
   // Forts are worth taking (deny the enemy a stronghold + income), well above
   // a plain cell — so the bot won't ignore an empty/weak fort next to it.
   if (target.building === 'fort') return 50;
@@ -119,7 +122,10 @@ function scoreFortSite(
   return score;
 }
 
-function pickFortSite(state: GameState): CellRef | null {
+function pickFortSite(
+  state: GameState,
+  blocked: (action: BotAction) => boolean,
+): CellRef | null {
   const owned = getPlayerCells(state.board, state.currentPlayer);
   if (owned.length < MIN_CELLS_BEFORE_FORT) return null;
 
@@ -128,7 +134,8 @@ function pickFortSite(state: GameState): CellRef | null {
     (cell) =>
       cell.building === null &&
       cell.soldiers >= BOT_FORT_MIN_SOLDIERS &&
-      canBuildFort(state, cell),
+      canBuildFort(state, cell) &&
+      !blocked({ type: 'buildFort', cell }),
   );
   if (allCandidates.length === 0) return null;
 
@@ -170,7 +177,6 @@ function garrisonReserve(cell: Cell): number {
 
 /** Send enough to win, not the whole stack (unless the target is the main castle). */
 function attackSquadSize(
-  state: GameState,
   source: Cell,
   target: Cell,
 ): number | null {
@@ -186,11 +192,19 @@ function attackSquadSize(
   return Math.min(maxSend, needed + Math.min(margin, maxSend - needed));
 }
 
-/** Identity of a move (path / cell), ignoring soldier count — for anti-repeat. */
+/** Count retaking the same ground as one tactic, even along a different route. */
 function actionSig(a: BotAction): string {
-  if (a.type === 'buildFort') return `fort:${a.cell.row},${a.cell.col}`;
-  if (a.type === 'pass') return 'pass';
-  return `${a.type}:${a.from.row},${a.from.col}>${a.to.row},${a.to.col}`;
+  switch (a.type) {
+    case 'buildFort':
+      return `fort:${a.cell.row},${a.cell.col}`;
+    case 'move':
+      return `move:${a.from.row},${a.from.col}>${a.to.row},${a.to.col}`;
+    case 'attack':
+    case 'occupy':
+      return `capture:${a.to.row},${a.to.col}`;
+    case 'pass':
+      return 'pass';
+  }
 }
 
 /** A small trade — the kind that drags a bot-vs-bot game into a stalemate. */
@@ -203,19 +217,19 @@ function isPettyAction(action: BotAction): boolean {
 
 /**
  * `breakthrough` (set after several petty trades in a row) makes the bot refuse
- * small trades and mass its army at the enemy castle. `forbid` is a move
- * signature to skip, used to stop it repeating the same move three times.
+ * small trades and mass its army at the enemy castle. When exploring, the
+ * army can also move away from the castle to approach it from another side.
  */
 function chooseBotAction(
   state: GameState,
   breakthrough: boolean,
   style: BotStyle,
-  forbid: string | null,
+  blocked: (action: BotAction) => boolean,
+  exploring = false,
 ): BotAction {
   const self = state.currentPlayer;
   const enemy = opponentOf(self);
   const ownCells = getPlayerCells(state.board, self);
-  const blocked = (a: BotAction) => forbid != null && actionSig(a) === forbid;
   // A more aggressive side commits more of a big stack (smaller rear guard).
   const sendFrac = 0.8 + style.aggression * 0.2;
   const castle = enemyCastleRef(state);
@@ -230,7 +244,7 @@ function chooseBotAction(
   for (const source of ownCells) {
     for (const target of getNeighbors(state.board, source)) {
       if (target.owner !== enemy) continue;
-      const sent = attackSquadSize(state, source, target);
+      const sent = attackSquadSize(source, target);
       if (sent === null || !canAttack(state, source, target, sent)) continue;
       const act: BotAction = {
         type: 'attack',
@@ -238,6 +252,7 @@ function chooseBotAction(
         to: refOf(target),
         soldiers: sent,
       };
+      if (target.building === 'mainCastle') return act;
       if (blocked(act)) continue;
       const weight = attackWeight(target) + Math.random();
       if (target.building !== null || sent > 3) {
@@ -256,14 +271,14 @@ function chooseBotAction(
   // Plant a forward fort once a good site has built up (strongpoint +
   // mobilization). Before the march so a big stack consolidates rather than
   // always rolling on — otherwise forts never get built.
-  const fortRef = pickFortSite(state);
-  if (fortRef && !blocked({ type: 'buildFort', cell: fortRef })) {
+  const fortRef = pickFortSite(state, blocked);
+  if (fortRef) {
     return { type: 'buildFort', cell: fortRef };
   }
 
   // March the army on the enemy castle as one mass — a "tank" presses forward
   // (onto own ground it moves, onto empty ground it rolls the whole stack)
-  // rather than dribbling itself onto side cells. Sidesteps to flank a blocker.
+  // rather than sending small detachments to side cells.
   if (castle) {
     let bestPush: BotAction | null = null;
     let bestPushScore = -1;
@@ -275,8 +290,7 @@ function chooseBotAction(
       for (const n of getNeighbors(state.board, source)) {
         const nDist = manhattan(n, castle);
         const forward = nDist < sDist;
-        // Move closer, or sidestep at the same distance to flank — never retreat.
-        if (!forward && nDist !== sDist) continue;
+        if (!forward && !exploring) continue;
         let cand: BotAction | null = null;
         if (n.owner === self) {
           cand = { type: 'move', from: refOf(source), to: refOf(n), soldiers: mass };
@@ -350,22 +364,28 @@ export function executeBotTurn(state: GameState): GameState {
   const breakthrough = stall >= 3;
   const style = sideStyle(seeded);
 
-  // Anti-loop: if the natural choice would repeat the same move a third time in
-  // a row, swap to the next-best alternative — but only if a real one exists
-  // (don't pass just to avoid a repeat).
-  const prev = seeded.aiRepeat?.[self];
-  let action = chooseBotAction(next, breakthrough, style, null);
-  if (prev && prev.n >= 2 && actionSig(action) === prev.sig) {
-    const alt = chooseBotAction(next, breakthrough, style, prev.sig);
-    if (alt.type !== 'pass') action = alt;
+  const recent = seeded.aiRecentActions?.[self] ?? [];
+  const counts = new Map<string, number>();
+  for (const sig of recent) counts.set(sig, (counts.get(sig) ?? 0) + 1);
+  const repeated = (action: BotAction) =>
+    (counts.get(actionSig(action)) ?? 0) >= REPEAT_LIMIT;
+  let action = chooseBotAction(next, breakthrough, style, () => false);
+  const wins =
+    action.type === 'attack' && getCell(next.board, action.to).building === 'mainCastle';
+  if (!wins && repeated(action)) {
+    // Try other attacks, placements and detours. If none opens up, a short
+    // pause can let reinforcements accumulate before committing again.
+    const alternative = chooseBotAction(next, false, style, repeated, true);
+    if (alternative.type !== 'pass' || !repeated(alternative)) action = alternative;
   }
-  const sig = actionSig(action);
-  const repeatN = prev && prev.sig === sig ? prev.n + 1 : 1;
 
   next = {
     ...next,
     aiStall: breakthrough ? 0 : isPettyAction(action) ? stall + 1 : 0,
-    aiRepeat: { ...seeded.aiRepeat, [self]: { sig, n: repeatN } },
+    aiRecentActions: {
+      ...seeded.aiRecentActions,
+      [self]: [...recent.slice(1 - RECENT_ACTIONS), actionSig(action)],
+    },
   };
 
   switch (action.type) {
@@ -382,9 +402,7 @@ export function executeBotTurn(state: GameState): GameState {
       next = moveSoldiers(next, action.from, action.to, action.soldiers);
       break;
     case 'pass': {
-      const who = self === 'human' ? 'Human' : 'Bot';
-      next = { ...next, log: [...next.log, `${who} passed.`] };
-      break;
+      return passTurn(next);
     }
   }
 

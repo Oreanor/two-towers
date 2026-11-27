@@ -1,13 +1,13 @@
-/** Isometric board layout over board3d.png (1449×604). Percentages of image size. */
-export const ISO_ART_W = 1449;
-export const ISO_ART_H = 604;
+/** Isometric board layout over board3d.webp (1449×604). Percentages of image size. */
+const ISO_ART_W = 1449;
+const ISO_ART_H = 604;
 
-export const ISO_OX = 49.2;
-export const ISO_OY = 8.0;
-export const ISO_HW = 9.41;
-export const ISO_HH = 8.97;
-export const ISO_TILE_W = 18.82;
-export const ISO_TILE_H = 17.95;
+const ISO_OX = 49.2;
+const ISO_OY = 8.0;
+const ISO_HW = 9.41;
+const ISO_HH = 8.97;
+const ISO_TILE_W = 18.82;
+const ISO_TILE_H = 17.95;
 
 /** Colored tile overlay fine-tune (px on the art). */
 const TILE_OVERLAY_DX = 3;
@@ -31,15 +31,15 @@ export const ISO_CASTLE_W = BUILDING_W * 1.1;
 export const ISO_FORT_W = BUILDING_W * 0.95;
 export const ISO_CASTLE_LIFT = -0.04 * ISO_TILE_H;
 
-export const ISO_SOLDIERS_PER_ICON = 10;
-export const ISO_MAX_ICONS = 5;
+const ISO_SOLDIERS_PER_ICON = 10;
+const ISO_MAX_ICONS = 5;
 const STACK_RX = 2.6;
 const STACK_RY = 1.4;
 
 const FIG_DX = 0.07 * ISO_TILE_W;
 const FIG_DY = -0.07 * ISO_TILE_H;
 
-export function isoCellCenter(r: number, c: number): { left: number; top: number } {
+function isoCellCenter(r: number, c: number): { left: number; top: number } {
   return { left: ISO_OX + ISO_HW * (c - r), top: ISO_OY + ISO_HH * (c + r + 1) };
 }
 
@@ -93,7 +93,7 @@ export function isoTileHighlight(
 }
 
 export function isoTileOwner(owner: 'human' | 'bot' | null): string {
-  if (owner === 'human') return 'bg-[var(--owner-human)]';
-  if (owner === 'bot') return 'bg-[var(--owner-bot)]';
+  if (owner === 'human') return 'bg-owner-human';
+  if (owner === 'bot') return 'bg-owner-bot';
   return '';
 }

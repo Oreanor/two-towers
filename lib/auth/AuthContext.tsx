@@ -4,11 +4,11 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import { useBrowserReady } from '@/lib/useBrowserReady';
 
 export interface AppUser {
   id: string;
@@ -20,7 +20,7 @@ interface AuthContextValue {
   user: AppUser | null;
   loading: boolean;
   /** Sign in as a local guest. The prototype has no backend, so the user is
-   *  stored in localStorage only — same shape as maeth's offline fallback. */
+   *  stored in localStorage only. */
   login: () => void;
   logout: () => void;
 }
@@ -44,13 +44,12 @@ function storeLocalUser(user: AppUser | null) {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setUser(loadLocalUser());
-    setLoading(false);
-  }, []);
+  const loading = !useBrowserReady();
+  const [userOverride, setUser] = useState<AppUser | null | undefined>();
+  const user = useMemo(
+    () => userOverride !== undefined ? userOverride : loading ? null : loadLocalUser(),
+    [loading, userOverride],
+  );
 
   const login = useCallback(() => {
     const u: AppUser = { id: `guest-${Date.now()}`, name: 'Guest', provider: 'guest' };

@@ -4,13 +4,12 @@ import { cn } from '@/lib/cn';
 type Props = {
   children: ReactNode;
   className?: string;
-  as?: 'div' | 'section';
 };
 
-export default function Card({ children, className, as: Tag = 'div' }: Props) {
+export default function Card({ children, className }: Props) {
   return (
-    <Tag className={cn('flex flex-col gap-2.5 rounded-2xl bg-card p-4', className)}>
+    <div className={cn('flex flex-col gap-2.5 rounded-2xl bg-card p-4', className)}>
       {children}
-    </Tag>
+    </div>
   );
 }

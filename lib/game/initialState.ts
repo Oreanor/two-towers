@@ -8,7 +8,7 @@ import type { FactionId } from './factions';
 import type { ControllerKind } from './types';
 import type { Board, GameState } from './types';
 
-export function createInitialBoard(): Board {
+function createInitialBoard(): Board {
   const board: Board = [];
   for (let row = 0; row < BOARD_SIZE; row++) {
     const cells = [];

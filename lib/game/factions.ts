@@ -1,3 +1,5 @@
+import { assetUrl } from '../assets';
+
 export const FACTIONS = [
   'dwarves',
   'elves',
@@ -12,10 +14,19 @@ export type FactionId = (typeof FACTIONS)[number];
 export type FactionAsset = 'shield' | 'castle' | 'fort' | 'soldier';
 
 export function factionAsset(faction: FactionId, asset: FactionAsset): string {
-  return `/assets/${faction}/${asset}.png`;
+  return assetUrl(`${faction}/${asset}.webp`);
 }
 
-/** Dwarves and Mordor soldier PNGs have extra side padding in the canvas. */
+/** Sprites the board draws for a faction (shield is HUD-only). */
+export function factionBoardSprites(faction: FactionId): string[] {
+  return [
+    factionAsset(faction, 'castle'),
+    factionAsset(faction, 'fort'),
+    factionAsset(faction, 'soldier'),
+  ];
+}
+
+/** Dwarves and Mordor soldier sprites have extra side padding in the canvas. */
 const SOLDIER_SPRITE_ADJUST: Partial<
   Record<FactionId, { scale: number; offsetX: number }>
 > = {

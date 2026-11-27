@@ -14,6 +14,7 @@ import {
   type FactionId,
 } from '@/lib/game/factions';
 import type { ControllerKind } from '@/lib/game/types';
+import type { GameSetup } from '@/lib/game/session';
 
 type BoardSide = 'human' | 'bot';
 
@@ -22,12 +23,6 @@ type SideSetup = {
   controller: ControllerKind;
 };
 
-export type GameSetup = {
-  humanFaction: FactionId;
-  botFaction: FactionId;
-  humanController: ControllerKind;
-  botController: ControllerKind;
-};
 
 export default function SideSelectModal({
   onConfirm,
@@ -94,8 +89,8 @@ export default function SideSelectModal({
                 className={cn(
                   'relative flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-[3px] p-2 px-1.5 transition-colors',
                   isSelected
-                    ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_20%,transparent)]'
-                    : 'border-[var(--btn-border)] bg-white/5 hover:border-[var(--muted)]',
+                    ? 'border-accent bg-accent/20'
+                    : 'border-btn-border bg-white/5 hover:border-muted',
                   isTaken && 'cursor-not-allowed opacity-35',
                 )}
                 onClick={() => !isTaken && setFaction(boardSide, faction)}

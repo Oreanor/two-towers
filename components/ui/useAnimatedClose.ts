@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { useModalDismiss } from './useModalDismiss';
 
 /** Matches `animate-modal-out` duration in globals.css. */
@@ -11,19 +11,17 @@ export function useAnimatedClose(onClose: () => void): {
   close: () => void;
 } {
   const [closing, setClosing] = useState(false);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const finishClose = useEffectEvent(onClose);
 
   const close = useCallback(() => {
-    setClosing((alreadyClosing) => {
-      if (alreadyClosing) return true;
-      timer.current = setTimeout(() => onCloseRef.current(), EXIT_MS);
-      return true;
-    });
+    setClosing(true);
   }, []);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(() => finishClose(), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [closing]);
   useModalDismiss(close);
 
   return { closing, close };

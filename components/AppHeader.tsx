@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { HelpCircle } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
+import { assetUrl } from '@/lib/assets';
 import IconButton from '@/components/ui/IconButton';
 import RulesModal from '@/components/RulesModal';
 import UserMenu from './UserMenu';
@@ -34,7 +35,9 @@ export default function AppHeader({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             className="block h-7 w-auto invert [[data-theme=light]_&]:invert-0"
-            src="/assets/logo.png"
+            src={assetUrl('logo.webp')}
+            width={760}
+            height={170}
             alt="Two Towers"
             draggable={false}
           />

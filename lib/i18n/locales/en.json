@@ -1,6 +1,7 @@
 {
   "common": {
     "loading": "Loading…",
+    "storageError": "Could not write data to browser storage.",
     "you": "You",
     "bot": "Bot",
     "close": "Close",

@@ -25,7 +25,6 @@ function detectTheme(): Theme {
 
 interface ThemeContextValue {
   theme: Theme;
-  setTheme: (theme: Theme) => void;
   toggle: () => void;
 }
 
@@ -42,7 +41,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      setTheme: setThemeState,
       toggle: () => setThemeState((t) => (t === 'dark' ? 'light' : 'dark')),
     }),
     [theme],

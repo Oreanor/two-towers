@@ -1,9 +1,9 @@
-import type { CSSProperties } from 'react';
+import { memo } from 'react';
 import { cn } from '@/lib/cn';
-import { factionOf } from '@/lib/game/boardUi';
+import { factionOf, ownerBg, sameRef } from '@/lib/game/boardUi';
 import { factionAsset, soldierSpriteAdjust } from '@/lib/game/factions';
 import type { IncomeFloat } from '@/components/board/types';
-import type { Cell } from '@/lib/game/types';
+import type { Cell, CellRef } from '@/lib/game/types';
 import type { FactionId } from '@/lib/game/factions';
 
 type Props = {
@@ -13,10 +13,10 @@ type Props = {
   isSelected: boolean;
   isLegalTarget: boolean;
   isMobilizationTarget: boolean;
-  incomeFloats: IncomeFloat[];
+  incomeFloats: readonly IncomeFloat[];
   onIncomeFloatEnd: (id: number) => void;
-  gridStyle?: CSSProperties;
-  onClick: () => void;
+  /** Stable handler; the cell passes its own logical ref. */
+  onCellClick: (ref: CellRef) => void;
 };
 
 const SOLDIERS_PER_ICON = 10;
@@ -50,7 +50,8 @@ function armyLayout(soldiers: number) {
   return out;
 }
 
-export default function CellView({
+/** Memoized: on a typical move only the two touched cells re-render. */
+export default memo(function CellView({
   cell,
   humanFaction,
   botFaction,
@@ -59,8 +60,7 @@ export default function CellView({
   isMobilizationTarget,
   incomeFloats,
   onIncomeFloatEnd,
-  gridStyle,
-  onClick,
+  onCellClick,
 }: Props) {
   const faction = cell.owner !== null ? factionOf(cell, humanFaction, botFaction) : null;
   const building = faction ? buildingImage(cell, faction) : null;
@@ -69,7 +69,7 @@ export default function CellView({
     : { scale: 1, offsetX: 0 };
   const isArmy = !building && cell.owner !== null && cell.soldiers > 0;
   const cellFloats = incomeFloats.filter(
-    (f) => f.ref.row === cell.row && f.ref.col === cell.col,
+    (f) => sameRef(f.ref, cell),
   );
 
   return (
@@ -84,8 +84,8 @@ export default function CellView({
         isLegalTarget && 'shadow-[inset_0_0_0_3px_var(--legal-target)]',
         isMobilizationTarget && 'shadow-[inset_0_0_0_3px_var(--mobilize)]',
       )}
-      style={gridStyle}
-      onClick={onClick}
+      style={{ gridRow: cell.row + 1, gridColumn: cell.col + 1 }}
+      onClick={() => onCellClick({ row: cell.row, col: cell.col })}
     >
       {building && (
         // eslint-disable-next-line @next/next/no-img-element
@@ -135,8 +135,7 @@ export default function CellView({
           key={f.id}
           className={cn(
             'pointer-events-none absolute bottom-[22%] left-1/2 z-[25] rounded-full px-2.5 py-[3px] text-[22px] leading-tight font-extrabold text-white tabular-nums shadow-[0_2px_6px_rgba(0,0,0,0.4)] select-none animate-float-up-cell',
-            cell.owner === 'human' && 'bg-human',
-            cell.owner === 'bot' && 'bg-bot',
+            ownerBg(cell.owner),
           )}
           onAnimationEnd={() => onIncomeFloatEnd(f.id)}
         >
@@ -147,8 +146,7 @@ export default function CellView({
         <span
           className={cn(
             'absolute right-1 bottom-1 z-20 min-w-[30px] rounded-full px-2 py-0.5 text-lg leading-snug font-extrabold text-white tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.45)]',
-            cell.owner === 'human' && 'bg-human',
-            cell.owner === 'bot' && 'bg-bot',
+            ownerBg(cell.owner),
           )}
         >
           {cell.soldiers}
@@ -156,4 +154,4 @@ export default function CellView({
       )}
     </button>
   );
-}
+});

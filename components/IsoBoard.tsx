@@ -1,8 +1,10 @@
 'use client';
 
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { cn } from '@/lib/cn';
-import { includesRef, factionOf } from '@/lib/game/boardUi';
+import { includesRef, factionOf, ownerBg, NO_FLOATS, sameRef } from '@/lib/game/boardUi';
+import { BOARD_SIZE } from '@/lib/game/constants';
+import { moveKillsDefender } from '@/components/board/moveAnim';
 import { rotateRef, type BoardRotation } from '@/lib/game/boardRotation';
 import {
   isoFigCenter,
@@ -133,17 +135,6 @@ export default function IsoBoard({
   onCellClick,
   className,
 }: Props) {
-  const order: CellRef[] = [];
-  for (let r = 0; r < 4; r++)
-    for (let c = 0; c < 4; c++) order.push({ row: r, col: c });
-  order.sort((a, b) => {
-    const va = rotateRef(a, rotation);
-    const vb = rotateRef(b, rotation);
-    return va.row + va.col - (vb.row + vb.col);
-  });
-
-  const animTo = moveAnim?.to ?? null;
-
   return (
     <div
       className={cn(
@@ -151,91 +142,25 @@ export default function IsoBoard({
         className,
       )}
     >
-      {order.map(({ row: r, col: c }) => {
-        const cell = state.board[r][c];
-        const ref = { row: r, col: c };
-        const slot = rotateRef(ref, rotation);
-        const tilePos = isoTileCenter(slot.row, slot.col);
-        const isSelected = !!(selected && selected.row === r && selected.col === c);
-        const isLegal = includesRef(legalTargets, ref);
-        const isMobilize = includesRef(mobilizationTargets, ref);
-
-        const faction = factionOf(cell, state.humanFaction, state.botFaction);
-        const isAnimTarget = animTo?.row === r && animTo?.col === c;
-        const mine = userSide != null && cell.owner === userSide;
-        const fpos = isoFigCenter(slot.row, slot.col);
-        const lift = cell.building ? 20 : 14;
-        const depth = slot.row + slot.col;
-        const cellFloats = incomeFloats.filter(
-          (f) => f.ref.row === r && f.ref.col === c,
-        );
-
+      {ISO_SLOTS[rotation].map((slot) => {
+        const cell = state.board[slot.row][slot.col];
         return (
-          <div
-            key={`${r}-${c}`}
-            className={cn('pointer-events-none absolute inset-0', mine && 'iso-cell-mine')}
-          >
-            <button
-              className={cn(
-                'iso-tile pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer border-none p-0 transition-colors [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)]',
-                isoTileOwner(cell.owner),
-                isoTileHighlight(isSelected, isLegal, isMobilize),
-              )}
-              style={{
-                left: `${tilePos.left}%`,
-                top: `${tilePos.top}%`,
-                width: `${ISO_TILE_W_ADJ}%`,
-                height: `${ISO_TILE_H_ADJ}%`,
-              }}
-              onClick={() => onCellClick(ref)}
-              aria-label={`${r},${c}`}
-            />
-
-            {!isAnimTarget &&
-              faction &&
-              cellFigs(
-                cell,
-                faction,
-                fpos,
-                undefined,
-                () => onCellClick(ref),
-                // Front cells (higher depth) sit above back ones; +i within stack.
-                depth * 10,
-              )}
-
-            {!isAnimTarget && cell.owner !== null && cell.soldiers > 0 && (
-              <span
-                className={cn(
-                  'iso-count absolute -translate-x-1/2 -translate-y-full min-w-6 rounded-full px-[7px] py-px text-center text-[15px] leading-snug font-extrabold text-white tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.45)]',
-                  cell.owner === 'human' && 'bg-human',
-                  cell.owner === 'bot' && 'bg-bot',
-                )}
-                style={{
-                  left: `${fpos.left}%`,
-                  top: `${fpos.top - lift}%`,
-                  // Always above every figure (max ~64) so neighbours never hide it.
-                  zIndex: 200 + depth,
-                }}
-              >
-                {cell.soldiers}
-              </span>
-            )}
-
-            {cellFloats.map((f) => (
-              <span
-                key={f.id}
-                className={cn(
-                  'pointer-events-none absolute z-[300] rounded-full px-[9px] py-0.5 text-lg leading-tight font-extrabold text-white shadow-[0_2px_6px_rgba(0,0,0,0.4)] animate-float-up-iso',
-                  cell.owner === 'human' && 'bg-human',
-                  cell.owner === 'bot' && 'bg-bot',
-                )}
-                style={{ left: `${tilePos.left}%`, top: `${tilePos.top}%` }}
-                onAnimationEnd={() => onIncomeFloatEnd(f.id)}
-              >
-                +{f.amount}
-              </span>
-            ))}
-          </div>
+          <IsoCell
+            key={`${slot.row}-${slot.col}`}
+            slot={slot}
+            cell={cell}
+            faction={factionOf(cell, state.humanFaction, state.botFaction)}
+            hideFigures={!!moveAnim && sameRef(moveAnim.to, slot)}
+            mine={userSide != null && cell.owner === userSide}
+            isSelected={selected !== null && sameRef(selected, slot)}
+            isLegal={includesRef(legalTargets, slot)}
+            isMobilize={includesRef(mobilizationTargets, slot)}
+            incomeFloats={
+              incomeFloats.some((f) => sameRef(f.ref, slot)) ? incomeFloats : NO_FLOATS
+            }
+            onIncomeFloatEnd={onIncomeFloatEnd}
+            onCellClick={onCellClick}
+          />
         );
       })}
 
@@ -243,6 +168,137 @@ export default function IsoBoard({
     </div>
   );
 }
+
+/** Screen placement of each logical cell, per rotation, in back-to-front
+ *  paint order. Pure geometry — computed once instead of on every render. */
+type IsoSlot = {
+  row: number;
+  col: number;
+  tile: { left: number; top: number };
+  fig: { left: number; top: number };
+  depth: number;
+};
+
+const ISO_SLOTS: Record<BoardRotation, IsoSlot[]> = {
+  0: buildIsoSlots(0),
+  1: buildIsoSlots(1),
+  2: buildIsoSlots(2),
+  3: buildIsoSlots(3),
+};
+
+function buildIsoSlots(rotation: BoardRotation): IsoSlot[] {
+  const slots: IsoSlot[] = [];
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    for (let col = 0; col < BOARD_SIZE; col++) {
+      const s = rotateRef({ row, col }, rotation);
+      slots.push({
+        row,
+        col,
+        tile: isoTileCenter(s.row, s.col),
+        fig: isoFigCenter(s.row, s.col),
+        depth: s.row + s.col,
+      });
+    }
+  }
+  return slots.sort((a, b) => a.depth - b.depth);
+}
+
+/** Memoized: on a typical move only the two touched cells re-render. */
+const IsoCell = memo(function IsoCell({
+  slot,
+  cell,
+  faction,
+  hideFigures,
+  mine,
+  isSelected,
+  isLegal,
+  isMobilize,
+  incomeFloats,
+  onIncomeFloatEnd,
+  onCellClick,
+}: {
+  slot: IsoSlot;
+  cell: Cell;
+  faction: FactionId | null;
+  hideFigures: boolean;
+  mine: boolean;
+  isSelected: boolean;
+  isLegal: boolean;
+  isMobilize: boolean;
+  incomeFloats: readonly IncomeFloat[];
+  onIncomeFloatEnd: (id: number) => void;
+  onCellClick: (ref: CellRef) => void;
+}) {
+  const { row: r, col: c, tile: tilePos, fig: fpos, depth } = slot;
+  const onClick = () => onCellClick({ row: r, col: c });
+  const lift = cell.building ? 20 : 14;
+  const cellFloats = incomeFloats.filter((f) => sameRef(f.ref, slot));
+
+  return (
+    <div
+      className={cn('pointer-events-none absolute inset-0', mine && 'iso-cell-mine')}
+    >
+      <button
+        className={cn(
+          'iso-tile pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer border-none p-0 transition-colors [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)]',
+          isoTileOwner(cell.owner),
+          isoTileHighlight(isSelected, isLegal, isMobilize),
+        )}
+        style={{
+          left: `${tilePos.left}%`,
+          top: `${tilePos.top}%`,
+          width: `${ISO_TILE_W_ADJ}%`,
+          height: `${ISO_TILE_H_ADJ}%`,
+        }}
+        onClick={onClick}
+        aria-label={`${r},${c}`}
+      />
+
+      {!hideFigures &&
+        faction &&
+        cellFigs(
+          cell,
+          faction,
+          fpos,
+          undefined,
+          onClick,
+          // Front cells (higher depth) sit above back ones; +i within stack.
+          depth * 10,
+        )}
+
+      {!hideFigures && cell.owner !== null && cell.soldiers > 0 && (
+        <span
+          className={cn(
+            'iso-count absolute -translate-x-1/2 -translate-y-full min-w-6 rounded-full px-[7px] py-px text-center text-[15px] leading-snug font-extrabold text-white tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.45)]',
+            ownerBg(cell.owner),
+          )}
+          style={{
+            left: `${fpos.left}%`,
+            top: `${fpos.top - lift}%`,
+            // Always above every figure (max ~64) so neighbours never hide it.
+            zIndex: 200 + depth,
+          }}
+        >
+          {cell.soldiers}
+        </span>
+      )}
+
+      {cellFloats.map((f) => (
+        <span
+          key={f.id}
+          className={cn(
+            'pointer-events-none absolute z-[300] rounded-full px-[9px] py-0.5 text-lg leading-tight font-extrabold text-white shadow-[0_2px_6px_rgba(0,0,0,0.4)] animate-float-up-iso',
+            ownerBg(cell.owner),
+          )}
+          style={{ left: `${tilePos.left}%`, top: `${tilePos.top}%` }}
+          onAnimationEnd={() => onIncomeFloatEnd(f.id)}
+        >
+          +{f.amount}
+        </span>
+      ))}
+    </div>
+  );
+});
 
 function MoveLayer({
   state,
@@ -260,12 +316,7 @@ function MoveLayer({
   const arrived = state.board[anim.to.row][anim.to.col];
   const hold = anim.holdCell;
 
-  const killsDefender =
-    anim.kind === 'attack' &&
-    !!hold &&
-    hold.owner != null &&
-    hold.owner !== anim.player &&
-    hold.soldiers > 0;
+  const killsDefender = moveKillsDefender(anim);
   const holdStays =
     !killsDefender && !!hold && hold.owner === anim.player && hold.soldiers > 0;
 

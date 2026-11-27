@@ -1,20 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useI18n } from '@/lib/i18n';
 import AppHeader from '@/components/AppHeader';
-import SideSelectModal, { type GameSetup } from '@/components/SideSelectModal';
+import SideSelectModal from '@/components/SideSelectModal';
 import ConfirmModal from '@/components/ConfirmModal';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import FactionShield from '@/components/ui/FactionShield';
 import IconButton from '@/components/ui/IconButton';
 import ScreenLayout from '@/components/ui/ScreenLayout';
-import { createInitialState } from '@/lib/game/initialState';
-import { startTurn } from '@/lib/game/rules';
+import { createNewGame, normalizeState, type GameSetup } from '@/lib/game/session';
 import type { GameState } from '@/lib/game/types';
 import {
   createGame,
@@ -24,28 +23,31 @@ import {
 } from '@/lib/storage/games';
 
 function matchLabel(state: GameState, t: (key: string) => string): string {
+  const { humanController, botController } = state;
   const left =
-    state.humanController === 'human'
+    humanController === 'human'
       ? t('lobby.playerHuman')
       : t('lobby.playerBot');
   const right =
-    state.botController === 'human'
+    botController === 'human'
       ? t('lobby.playerHuman')
       : t('lobby.playerBot');
   return `${left} vs ${right}`;
+}
+
+function loadGames(): SavedGame[] {
+  return listGames().map((game) => ({ ...game, state: normalizeState(game.state) }));
 }
 
 export default function LobbyScreen() {
   const { user, logout } = useAuth();
   const { t, lang } = useI18n();
   const router = useRouter();
-  const [games, setGames] = useState<SavedGame[]>([]);
+  // Old saves may lack factions/controllers — normalize once on load.
+  const [games, setGames] = useState(loadGames);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<SavedGame | null>(null);
   const [sideSelectOpen, setSideSelectOpen] = useState(false);
-
-  useEffect(() => {
-    setGames(listGames());
-  }, []);
 
   const formatWhen = (iso: string) =>
     new Date(iso).toLocaleString(lang, {
@@ -56,24 +58,25 @@ export default function LobbyScreen() {
     });
 
   const handleCreate = (setup: GameSetup) => {
-    const game = createGame(
-      startTurn(
-        createInitialState(
-          setup.humanFaction,
-          setup.botFaction,
-          setup.humanController,
-          setup.botController,
-        ),
-        'human',
-      ),
-    );
-    setSideSelectOpen(false);
-    router.push(`/play/${game.id}`);
+    try {
+      const game = createGame(createNewGame(setup));
+      setStorageFailed(false);
+      setSideSelectOpen(false);
+      router.push(`/play/${game.id}`);
+    } catch {
+      setSideSelectOpen(false);
+      setStorageFailed(true);
+    }
   };
 
   const removeGame = (game: SavedGame) => {
-    deleteGame(game.id);
-    setGames(listGames());
+    try {
+      deleteGame(game.id);
+      setGames(loadGames());
+      setStorageFailed(false);
+    } catch {
+      setStorageFailed(true);
+    }
     setConfirmTarget(null);
   };
 
@@ -83,6 +86,8 @@ export default function LobbyScreen() {
   return (
     <ScreenLayout>
       <AppHeader name={user?.name} onLogout={logout} />
+
+      {storageFailed && <p role="alert">{t('common.storageError')}</p>}
 
       <Button variant="primary" block onClick={() => setSideSelectOpen(true)}>
         <Plus size={18} />
@@ -111,11 +116,11 @@ export default function LobbyScreen() {
                   </span>
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="inline-flex items-center gap-1.5 font-semibold group-hover:underline">
-                      <FactionShield faction={game.state.humanFaction ?? 'gondor'} />
+                      <FactionShield faction={game.state.humanFaction} />
                       <span className="whitespace-nowrap text-xs font-semibold text-muted">
                         {matchLabel(game.state, t)}
                       </span>
-                      <FactionShield faction={game.state.botFaction ?? 'mordor'} />
+                      <FactionShield faction={game.state.botFaction} />
                     </span>
                     <span className="text-xs text-muted">
                       {gameStatusLabel(game)} · {formatWhen(game.createdAt)}

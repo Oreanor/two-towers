@@ -1,5 +1,4 @@
 import Button from '@/components/ui/Button';
-import { FORT_COST } from '@/lib/game/constants';
 
 type Props = {
   hint: string;

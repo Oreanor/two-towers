@@ -74,7 +74,6 @@
   --animate-backdrop-out: backdrop-out 0.18s ease-in forwards;
   --animate-modal-in: modal-in 0.18s ease-out;
   --animate-modal-out: modal-out 0.18s ease-in forwards;
-  --animate-iso-fig-pulse: iso-fig-pulse 0.85s ease-in-out infinite;
   --animate-iso-fig-die: iso-fig-die 0.3s ease-in forwards;
   --animate-slide-to: slide-to 0.85s cubic-bezier(0.65, 0, 0.35, 1) forwards;
   --animate-float-up-iso: float-up-iso 0.85s ease-out forwards;
@@ -149,10 +148,10 @@
 }
 
 @utility bg-board-2d {
-  background-image: url('/assets/board.png');
+  background-image: var(--board-2d);
 }
 @utility bg-board-3d {
-  background-image: url('/assets/board3d.png');
+  background-image: var(--board-3d);
 }
 
 .iso-cell-mine:has(.iso-tile:hover, .iso-fig-click:hover) .iso-fig,

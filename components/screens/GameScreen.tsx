@@ -14,17 +14,20 @@ import AppHeader from '@/components/AppHeader';
 import ResultModal from '@/components/ResultModal';
 import Scoreboard from '@/components/Scoreboard';
 import Button from '@/components/ui/Button';
-import ScreenLayout from '@/components/ui/ScreenLayout';
+import ScreenLayout, { SCREEN_BASE } from '@/components/ui/ScreenLayout';
 import type { IncomeFloat, MoveAnim } from '@/components/board/types';
 import GameBoardArea from '@/components/screens/game/GameBoardArea';
 import GameHintBar from '@/components/screens/game/GameHintBar';
+import { moveAnimDuration, moveAnimFor } from '@/components/board/moveAnim';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 import { useBoardView } from '@/lib/view';
+import { BOARD_ART } from '@/lib/assets';
+import { preloadImage, useImagesReady } from '@/lib/useImagesReady';
+import { factionAsset, factionBoardSprites } from '@/lib/game/factions';
 import { executeBotTurn } from '@/lib/game/bot';
 import {
-  controllerOf,
   humanControlledSide,
   isAiControlled,
 } from '@/lib/game/controllers';
@@ -43,6 +46,7 @@ import {
   endTurn,
   moveSoldiers,
   occupyNeutralCell,
+  passTurn,
   placeIncome,
 } from '@/lib/game/rules';
 import {
@@ -55,6 +59,7 @@ import {
   refOf,
 } from '@/lib/game/selectors';
 import { newGameFrom, normalizeState } from '@/lib/game/session';
+import { includesRef, sameRef } from '@/lib/game/boardUi';
 import type { CellRef, GameState } from '@/lib/game/types';
 import {
   getGame,
@@ -66,19 +71,18 @@ const AI_BEFORE_MIN_MS = 450;
 const AI_BEFORE_MAX_MS = 900;
 const AI_AFTER_MS = 350;
 
-// Run the move-animation setup before the browser paints, so the board never
-// shows one static frame of the arrived piece before the animation hides it.
-const useIsoLayoutEffect =
-  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
-
 export default function GameScreen({ gameId }: { gameId: string }) {
   const { user, logout } = useAuth();
   const { t } = useI18n();
   const { view } = useBoardView();
   const router = useRouter();
 
-  const [envelope, setEnvelope] = useState<SavedGame | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [envelope, setEnvelope] = useState<SavedGame | null>(() => {
+    const game = getGame(gameId);
+    return game ? { ...game, state: normalizeState(game.state) } : null;
+  });
+  const envelopeRef = useRef(envelope);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [selected, setSelected] = useState<CellRef | null>(null);
   const [pendingTarget, setPendingTarget] = useState<CellRef | null>(null);
   const [allocTarget, setAllocTarget] = useState<CellRef | null>(null);
@@ -87,31 +91,28 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   const [incomeFloats, setIncomeFloats] = useState<IncomeFloat[]>([]);
   const [boardRotation, setBoardRotation] = useState<BoardRotation>(0);
   const [moveAnim, setMoveAnim] = useState<MoveAnim | null>(null);
-  const animatedMoveRef = useRef(0);
-  const prevStateRef = useRef<GameState | null>(null);
   const [resultClosed, setResultClosed] = useState(false);
-
-  useEffect(() => {
-    const game = getGame(gameId);
-    const normalized = game
-      ? { ...game, state: normalizeState(game.state) }
-      : null;
-    animatedMoveRef.current = normalized?.state.lastMove?.id ?? 0;
-    setEnvelope(normalized);
-    setLoaded(true);
-  }, [gameId]);
-
-  useEffect(() => {
-    if (view === '2d') setBoardRotation(0);
-  }, [view]);
+  // 2D is never rotated; 3D keeps its rotation across view switches.
+  const rotation: BoardRotation = view === '3d' ? boardRotation : 0;
 
   const updateState = useCallback((fn: (s: GameState) => GameState) => {
-    setEnvelope((prev) => {
-      if (!prev) return prev;
-      const nextState = fn(prev.state);
-      if (nextState === prev.state) return prev;
-      return saveGame({ ...prev, state: nextState });
-    });
+    const previous = envelopeRef.current;
+    if (!previous) return;
+    const nextState = fn(previous.state);
+    if (nextState === previous.state) return;
+    const next = { ...previous, state: nextState, updatedAt: new Date().toISOString() };
+    envelopeRef.current = next;
+    setEnvelope(next);
+    // Start the move animation in the same batch as the state change, so the
+    // board never paints a frame of the arrived piece before the slide.
+    const anim = moveAnimFor(previous.state, nextState);
+    if (anim) setMoveAnim(anim);
+    try {
+      saveGame(next);
+      setSaveFailed(false);
+    } catch {
+      setSaveFailed(true);
+    }
   }, []);
 
   const addIncomeFloat = useCallback((ref: CellRef, amount: number) => {
@@ -126,43 +127,35 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   }, []);
 
   const state = envelope?.state ?? null;
-  const lastMove = state?.lastMove ?? null;
 
-  useIsoLayoutEffect(() => {
-    if (!state || !lastMove || animatedMoveRef.current === lastMove.id) return;
-    animatedMoveRef.current = lastMove.id;
-    const faction =
-      lastMove.player === 'human' ? state.humanFaction : state.botFaction;
-    const prev = prevStateRef.current;
-    const holdCell = prev ? getCell(prev.board, lastMove.to) : null;
-    setMoveAnim({
-      id: lastMove.id,
-      from: lastMove.from,
-      to: lastMove.to,
-      player: lastMove.player,
-      kind: lastMove.kind,
-      faction,
-      flip: lastMove.player === 'human',
-      holdCell,
-    });
-    const killsDefender =
-      lastMove.kind === 'attack' &&
-      !!holdCell &&
-      holdCell.owner != null &&
-      holdCell.owner !== lastMove.player &&
-      holdCell.soldiers > 0;
-    const duration = view === '3d' ? (killsDefender ? 1160 : 940) : 940;
-    const timer = setTimeout(
-      () => setMoveAnim((m) => (m && m.id === lastMove.id ? null : m)),
-      duration,
-    );
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastMove?.id]);
+  // Fetch + decode every board image up front (both views, both factions), so
+  // switching view or building the first fort never paints a half-loaded
+  // board. The board for the current view stays hidden until its art is ready.
+  const humanFaction = state?.humanFaction;
+  const botFaction = state?.botFaction;
+  const sprites = useMemo(
+    () =>
+      humanFaction && botFaction
+        ? [...factionBoardSprites(humanFaction), ...factionBoardSprites(botFaction)]
+        : [],
+    [humanFaction, botFaction],
+  );
+  const boardImages = useMemo(() => [BOARD_ART[view], ...sprites], [view, sprites]);
+  const boardReady = useImagesReady(boardImages);
 
   useEffect(() => {
-    prevStateRef.current = state;
-  }, [state]);
+    preloadImage(BOARD_ART['2d']);
+    preloadImage(BOARD_ART['3d']);
+    if (humanFaction) preloadImage(factionAsset(humanFaction, 'shield'));
+    if (botFaction) preloadImage(factionAsset(botFaction, 'shield'));
+  }, [humanFaction, botFaction]);
+
+  // Clear the move animation once it has played out.
+  useEffect(() => {
+    if (!moveAnim) return;
+    const timer = setTimeout(() => setMoveAnim(null), moveAnimDuration(moveAnim, view));
+    return () => clearTimeout(timer);
+  }, [moveAnim, view]);
 
   const activePlayer = state?.currentPlayer ?? null;
   const userSide = state ? humanControlledSide(state) : null;
@@ -173,6 +166,8 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   useEffect(() => {
     if (!state || state.phase === 'gameOver') return;
     if (!isAiControlled(state, state.currentPlayer)) return;
+    // Don't let the bot move while the board is still hidden behind the loader.
+    if (!boardReady) return;
     // Hold the bot's next move until the current move's animation has fully
     // played out — otherwise (esp. bot vs bot) moves commit faster than the
     // ~1s slide and the animations visibly skip. The effect re-runs when
@@ -189,18 +184,14 @@ export default function GameScreen({ gameId }: { gameId: string }) {
       const floater = autoCastleIncome(snapshot);
       if (floater) addIncomeFloat(floater.ref, floater.amount);
       updateState((s) =>
-        s.phase !== 'gameOver' && isAiControlled(s, s.currentPlayer)
+        s === snapshot && s.phase !== 'gameOver' && isAiControlled(s, s.currentPlayer)
           ? executeBotTurn(s)
           : s,
       );
       lastAiCommitRef.current = Date.now();
     }, afterRemaining + beforeDelay);
     return () => clearTimeout(timer);
-  }, [state, moveAnim, updateState, addIncomeFloat]);
-
-  useEffect(() => {
-    if (state?.phase !== 'gameOver') setResultClosed(false);
-  }, [state?.phase]);
+  }, [state, moveAnim, boardReady, updateState, addIncomeFloat]);
 
   const sourceCell = state && selected ? getCell(state.board, selected) : null;
 
@@ -224,20 +215,17 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   }, [state, isUserAllocating, activePlayer]);
 
   useEffect(() => {
-    if (!state || state.phase !== 'allocate' || !userTurn) return;
-    if (!incomeTargetIsCastleOnly(state.board, state.currentPlayer)) return;
-    if (state.pendingIncome <= 0) return;
+    if (!state || !userTurn || !boardReady) return;
+    const auto = autoCastleIncome(state);
+    if (!auto) return;
 
     const turnKey = `${state.round}-${state.currentPlayer}`;
     if (autoAllocTurnRef.current === turnKey) return;
     autoAllocTurnRef.current = turnKey;
 
-    const castle = getMobilizationCells(state.board, state.currentPlayer)[0];
-    const ref = refOf(castle);
-    const amount = state.pendingIncome;
-    addIncomeFloat(ref, amount);
-    updateState((s) => placeIncome(s, ref, amount));
-  }, [state, userTurn, updateState, addIncomeFloat]);
+    addIncomeFloat(auto.ref, auto.amount);
+    updateState((s) => placeIncome(s, auto.ref, auto.amount));
+  }, [state, userTurn, boardReady, updateState, addIncomeFloat]);
 
   function finishUserAction(next: GameState) {
     setSelected(null);
@@ -261,18 +249,26 @@ export default function GameScreen({ gameId }: { gameId: string }) {
       return;
     }
 
-    if (selected.row === ref.row && selected.col === ref.col) {
+    if (sameRef(selected, ref)) {
       setSelected(null);
       return;
     }
 
-    if (legalTargets.some((r) => r.row === ref.row && r.col === ref.col)) {
+    if (includesRef(legalTargets, ref)) {
       setPendingTarget(ref);
       return;
     }
 
     if (cell.owner === activePlayer && cell.soldiers > 0) setSelected(ref);
   }
+
+  // A click handler with a stable identity, so memoized cells don't all
+  // re-render whenever the game state (and thus handleCellClick) changes.
+  const cellClickRef = useRef(handleCellClick);
+  useLayoutEffect(() => {
+    cellClickRef.current = handleCellClick;
+  });
+  const onCellClick = useCallback((ref: CellRef) => cellClickRef.current(ref), []);
 
   function confirmAllocation(n: number) {
     const target = allocTarget;
@@ -283,7 +279,6 @@ export default function GameScreen({ gameId }: { gameId: string }) {
 
   function confirmMove(n: number) {
     if (!state || !selected || !pendingTarget || !activePlayer) return;
-    const enemy = opponentOf(activePlayer);
     if (canAttack(state, selected, pendingTarget, n)) {
       finishUserAction(attackCell(state, selected, pendingTarget, n));
     } else if (canOccupy(state, selected, pendingTarget, n)) {
@@ -304,7 +299,7 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   function handlePass() {
     if (!isUserActing || !state) return;
     setSelected(null);
-    updateState((s) => endTurn({ ...s, log: [...s.log, 'Human passed.'] }));
+    updateState(passTurn);
   }
 
   function handleRestart() {
@@ -315,24 +310,13 @@ export default function GameScreen({ gameId }: { gameId: string }) {
     setIncomeFloats([]);
     setBoardRotation(0);
     setMoveAnim(null);
-    animatedMoveRef.current = 0;
     setResultClosed(false);
-    setEnvelope((prev) =>
-      prev ? saveGame({ ...prev, state: newGameFrom(prev.state) }) : prev,
-    );
-  }
-
-  if (!loaded) {
-    return (
-      <ScreenLayout centered>
-        <p className="text-muted">{t('common.loading')}</p>
-      </ScreenLayout>
-    );
+    updateState(newGameFrom);
   }
 
   if (!state) {
     return (
-      <ScreenLayout centered className="gap-4">
+      <ScreenLayout centered>
         <p className="text-muted">{t('game.notFound')}</p>
         <Button onClick={() => router.push('/')}>{t('game.toLobby')}</Button>
       </ScreenLayout>
@@ -364,12 +348,15 @@ export default function GameScreen({ gameId }: { gameId: string }) {
   return (
     <div
       className={cn(
-        'flex min-h-dvh w-full max-w-[min(96vw,1100px)] flex-col items-center gap-3 px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))]',
+        SCREEN_BASE,
+        'items-center gap-3',
         view === '2d' && 'max-w-[520px] [--game-column-w:min(480px,92vw)]',
-        view === '3d' && '[--game-column-w:96vw] md:[--game-column-w:min(72vw,1200px)]',
+        view === '3d' && 'max-w-[min(96vw,1100px)] [--game-column-w:96vw] md:[--game-column-w:min(72vw,1200px)]',
       )}
     >
       <AppHeader name={user?.name} onLogout={logout} className="w-[var(--game-column-w)]" />
+
+      {saveFailed && <p role="alert">{t('common.storageError')}</p>}
 
       <Scoreboard state={state} youName={user?.name ?? t('common.you')} />
 
@@ -388,17 +375,19 @@ export default function GameScreen({ gameId }: { gameId: string }) {
 
       <GameBoardArea
         view={view}
+        ready={boardReady}
+        loadingLabel={t('common.loading')}
         state={state}
         selected={selected}
         legalTargets={legalTargets}
         mobilizationTargets={mobilizationTargets}
         incomeFloats={incomeFloats}
         moveAnim={moveAnim}
-        rotation={boardRotation}
+        rotation={rotation}
         userSide={userSide}
         onRotationChange={setBoardRotation}
         onIncomeFloatEnd={removeIncomeFloat}
-        onCellClick={handleCellClick}
+        onCellClick={onCellClick}
         rotateLabel={t('game.rotateBoard')}
       />
 

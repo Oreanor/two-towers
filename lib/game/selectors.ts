@@ -5,7 +5,7 @@ export function getCell(board: Board, ref: CellRef): Cell {
   return board[ref.row][ref.col];
 }
 
-export function isOnBoard(row: number, col: number): boolean {
+function isOnBoard(row: number, col: number): boolean {
   return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
 }
 

@@ -8,6 +8,9 @@ import { useBoardView, type BoardView } from '@/lib/view';
 import { cn } from '@/lib/cn';
 import IconButton from '@/components/ui/IconButton';
 
+const MENU_SELECT =
+  'ml-auto cursor-pointer rounded-lg border-none bg-[var(--bg)] px-1.5 py-1 text-[13px] font-semibold text-fg';
+
 const MENU_ITEM =
   'flex w-full items-center gap-2.5 rounded-[9px] px-3 py-2.5 text-left text-sm font-semibold text-fg hover:bg-hover-overlay';
 
@@ -57,7 +60,7 @@ export default function UserMenu({
               <Box size={18} />
               <span>{t('lobby.boardView')}</span>
               <select
-                className="ml-auto cursor-pointer rounded-lg border-none bg-[var(--bg)] px-1.5 py-1 text-[13px] font-semibold text-fg"
+                className={MENU_SELECT}
                 value={view}
                 onChange={(e) => setView(e.target.value as BoardView)}
               >
@@ -70,7 +73,7 @@ export default function UserMenu({
               <Globe size={18} />
               <span>{t('lobby.language')}</span>
               <select
-                className="ml-auto cursor-pointer rounded-lg border-none bg-[var(--bg)] px-1.5 py-1 text-[13px] font-semibold text-fg"
+                className={MENU_SELECT}
                 value={lang}
                 onChange={(e) => setLang(e.target.value as Lang)}
               >

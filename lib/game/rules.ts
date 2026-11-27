@@ -23,8 +23,7 @@ import type {
   PlayerId,
 } from './types';
 
-// Monotonic id so the UI can tell two otherwise-identical moves apart.
-let moveSeq = 0;
+const MAX_LOG_ENTRIES = 200;
 
 function taggedMove(
   state: GameState,
@@ -33,7 +32,7 @@ function taggedMove(
   kind: MoveKind,
 ) {
   return {
-    id: ++moveSeq,
+    id: (state.lastMove?.id ?? 0) + 1,
     from: { row: from.row, col: from.col },
     to: { row: to.row, col: to.col },
     player: state.currentPlayer,
@@ -42,15 +41,19 @@ function taggedMove(
 }
 
 function updateCell(board: Board, ref: CellRef, patch: Partial<Cell>): Board {
-  return board.map((row, r) =>
-    row.map((cell, c) =>
-      r === ref.row && c === ref.col ? { ...cell, ...patch } : cell,
-    ),
-  );
+  const next = board.slice();
+  const row = board[ref.row].slice();
+  row[ref.col] = { ...row[ref.col], ...patch };
+  next[ref.row] = row;
+  return next;
 }
 
 function withLog(state: GameState, message: string): GameState {
-  return { ...state, log: [...state.log, message] };
+  return { ...state, log: [...state.log.slice(1 - MAX_LOG_ENTRIES), message] };
+}
+
+export function passTurn(state: GameState): GameState {
+  return endTurn(withLog(state, `${playerName(state.currentPlayer)} passed.`));
 }
 
 export function calculateIncome(state: GameState, player: PlayerId): number {
@@ -61,7 +64,7 @@ export function calculateIncome(state: GameState, player: PlayerId): number {
   }, 0);
 }
 
-export function defenseMultiplier(cell: Cell): number {
+function defenseMultiplier(cell: Cell): number {
   if (cell.building === 'mainCastle') return MAIN_CASTLE_DEFENSE_MULTIPLIER;
   if (cell.building === 'fort') return FORT_DEFENSE_MULTIPLIER;
   return 1;
@@ -255,7 +258,7 @@ export function attackCell(
 
 // --- Форт ---
 
-export function countForts(board: Board, player: PlayerId): number {
+function countForts(board: Board, player: PlayerId): number {
   return getPlayerCells(board, player).filter(
     (cell) => cell.building === 'fort',
   ).length;
@@ -286,10 +289,6 @@ export function buildFort(state: GameState, ref: CellRef): GameState {
 
 // --- Победа и смена хода ---
 
-export function checkWinner(state: GameState): PlayerId | null {
-  return state.winner;
-}
-
 export function startTurn(state: GameState, player: PlayerId): GameState {
   const income = calculateIncome(state, player);
   const next: GameState = {
@@ -308,6 +307,6 @@ export function endTurn(state: GameState): GameState {
   return startTurn({ ...state, round }, nextPlayer);
 }
 
-export function playerName(player: PlayerId): string {
+function playerName(player: PlayerId): string {
   return player === 'human' ? 'Human' : 'Bot';
 }

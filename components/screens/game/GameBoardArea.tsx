@@ -1,6 +1,6 @@
 'use client';
 
-import { RotateCw } from 'lucide-react';
+import { LoaderCircle, RotateCw } from 'lucide-react';
 import Board from '@/components/Board';
 import IsoBoard from '@/components/IsoBoard';
 import IconButton from '@/components/ui/IconButton';
@@ -11,6 +11,9 @@ import { cn } from '@/lib/cn';
 
 type Props = {
   view: '2d' | '3d';
+  /** Board art is fetched + decoded; until then a spinner shows in its place. */
+  ready: boolean;
+  loadingLabel: string;
   state: GameState;
   selected: CellRef | null;
   legalTargets: CellRef[];
@@ -27,6 +30,8 @@ type Props = {
 
 export default function GameBoardArea({
   view,
+  ready,
+  loadingLabel,
   state,
   selected,
   legalTargets,
@@ -47,7 +52,6 @@ export default function GameBoardArea({
     mobilizationTargets,
     incomeFloats,
     moveAnim,
-    rotation,
     onIncomeFloatEnd,
     onCellClick,
   };
@@ -66,14 +70,38 @@ export default function GameBoardArea({
             view === '2d' ? 'w-full' : 'w-auto',
           )}
         >
-          {view === '3d' ? (
-            <div className="h-[min(calc(var(--game-column-w)/2.399),calc(100dvh-230px))] w-auto">
-              <IsoBoard className="h-full" userSide={userSide} {...boardProps} />
+          {/* Keep the board laid out (so nothing shifts) but invisible until its
+              art is decoded, then fade it in. Cached views are ready at once. */}
+          <div
+            className={cn(
+              'transition-opacity duration-300',
+              !ready && 'pointer-events-none opacity-0',
+            )}
+            aria-hidden={!ready}
+          >
+            {view === '3d' ? (
+              <div className="h-[min(calc(var(--game-column-w)/2.399),calc(100dvh-230px))] w-auto">
+                <IsoBoard
+                  className="h-full"
+                  rotation={rotation}
+                  userSide={userSide}
+                  {...boardProps}
+                />
+              </div>
+            ) : (
+              <Board {...boardProps} />
+            )}
+          </div>
+          {!ready && (
+            <div
+              className="absolute inset-0 flex items-center justify-center"
+              role="status"
+              aria-label={loadingLabel}
+            >
+              <LoaderCircle className="animate-spin text-muted" size={32} />
             </div>
-          ) : (
-            <Board {...boardProps} />
           )}
-          {view === '3d' && (
+          {view === '3d' && ready && (
             <IconButton
               className="absolute top-[2%] right-[2%] z-[5] shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
               onClick={() => onRotationChange(nextRotation(rotation))}

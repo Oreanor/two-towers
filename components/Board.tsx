@@ -1,11 +1,9 @@
 import type { CSSProperties } from 'react';
 import { cn } from '@/lib/cn';
-import { includesRef } from '@/lib/game/boardUi';
-import { rotateRef, type BoardRotation } from '@/lib/game/boardRotation';
+import { includesRef, NO_FLOATS, sameRef } from '@/lib/game/boardUi';
 import { factionAsset } from '@/lib/game/factions';
-import type { GameState } from '@/lib/game/types';
+import type { CellRef, GameState } from '@/lib/game/types';
 import type { IncomeFloat, MoveAnim } from '@/components/board/types';
-import type { CellRef } from '@/lib/game/types';
 import CellView from './CellView';
 
 type Props = {
@@ -15,7 +13,6 @@ type Props = {
   mobilizationTargets: CellRef[];
   incomeFloats: IncomeFloat[];
   moveAnim: MoveAnim | null;
-  rotation: BoardRotation;
   onIncomeFloatEnd: (id: number) => void;
   onCellClick: (ref: CellRef) => void;
 };
@@ -29,7 +26,6 @@ export default function Board({
   mobilizationTargets,
   incomeFloats,
   moveAnim,
-  rotation,
   onIncomeFloatEnd,
   onCellClick,
 }: Props) {
@@ -37,41 +33,30 @@ export default function Board({
     <div className="relative aspect-square w-full bg-board-2d bg-contain bg-center bg-no-repeat">
       <div className="absolute inset-[10.4%] grid grid-cols-4 grid-rows-4 place-items-stretch">
         {state.board.flat().map((cell) => {
-          const ref = { row: cell.row, col: cell.col };
-          const slot = rotateRef(ref, rotation);
           const held =
-            moveAnim?.holdCell &&
-            cell.row === moveAnim.to.row &&
-            cell.col === moveAnim.to.col
-              ? moveAnim.holdCell
-              : cell;
+            moveAnim?.holdCell && sameRef(cell, moveAnim.to) ? moveAnim.holdCell : cell;
           return (
             <CellView
               key={`${cell.row}-${cell.col}`}
               cell={held}
               humanFaction={state.humanFaction}
               botFaction={state.botFaction}
-              isSelected={
-                selected !== null &&
-                selected.row === cell.row &&
-                selected.col === cell.col
-              }
+              isSelected={selected !== null && sameRef(selected, cell)}
               isLegalTarget={includesRef(legalTargets, cell)}
               isMobilizationTarget={includesRef(mobilizationTargets, cell)}
-              incomeFloats={incomeFloats}
+              // Only cells with a float get the list, so the others keep equal
+              // props and the memoized CellView skips re-rendering.
+              incomeFloats={
+                incomeFloats.some((f) => sameRef(f.ref, cell)) ? incomeFloats : NO_FLOATS
+              }
               onIncomeFloatEnd={onIncomeFloatEnd}
-              gridStyle={{
-                gridRow: slot.row + 1,
-                gridColumn: slot.col + 1,
-              }}
-              onClick={() => onCellClick(ref)}
+              onCellClick={onCellClick}
             />
           );
         })}
 
         {moveAnim && (() => {
-          const from = rotateRef(moveAnim.from, rotation);
-          const to = rotateRef(moveAnim.to, rotation);
+          const { from, to } = moveAnim;
           return (
             // eslint-disable-next-line @next/next/no-img-element
             <img

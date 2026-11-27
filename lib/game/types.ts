@@ -47,8 +47,8 @@ export type GameState = {
   aiStall?: number;
   /** Per-game seed; each side derives a different "personality" from it. */
   aiSeed?: number;
-  /** Per-side last action + how many times in a row it repeated (anti-loop). */
-  aiRepeat?: Partial<Record<PlayerId, { sig: string; n: number }>>;
+  /** Recent tactics for each side, oldest first. */
+  aiRecentActions?: Partial<Record<PlayerId, string[]>>;
   log: string[];
 };
 

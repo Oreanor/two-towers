@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useBrowserReady } from '@/lib/useBrowserReady';
 import ru from './locales/ru.json';
 import en from './locales/en.json';
 
@@ -23,8 +24,12 @@ const DICTS: Record<Lang, Dict> = { ru, en };
 const STORAGE_KEY = 'two-towers.lang';
 
 function detectLang(): Lang {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored && (LANGS as string[]).includes(stored)) return stored as Lang;
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === 'ru' || stored === 'en') return stored;
+  } catch {
+    // Use the browser language if storage is unavailable.
+  }
   const nav = navigator.language.slice(0, 2).toLowerCase();
   return (LANGS as string[]).includes(nav) ? (nav as Lang) : 'en';
 }
@@ -56,13 +61,16 @@ interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  // Start with ru on both server and client so hydration matches, then switch
-  // to the stored / browser language after mount.
-  const [lang, setLangState] = useState<Lang>('ru');
+  const browserReady = useBrowserReady();
+  const [langOverride, setLangState] = useState<Lang>();
+  const lang = useMemo(
+    () => langOverride ?? (browserReady ? detectLang() : 'ru'),
+    [browserReady, langOverride],
+  );
 
   useEffect(() => {
-    setLangState(detectLang());
-  }, []);
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const setLang = useCallback((next: Lang) => {
     setLangState(next);
